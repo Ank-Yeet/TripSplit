@@ -49,6 +49,9 @@ export const updateStopSchema = z.object({
   message: "Departure must be after arrival", path: ["depart_at"],
 });
 export const moveStopSchema = z.object({ stop_id: uuid, version: z.int(), after_id: uuid.nullable() });
+export const reorderStopsSchema = z.object({
+  trip_id: uuid, from: z.array(uuid).min(2).max(100), order: z.array(uuid).min(2).max(100), saved_km: z.number().min(0).max(100000),
+});
 export const legSchema = z.object({ trip_id: uuid, from_stop: uuid, to_stop: uuid, mode: z.enum(TRAVEL_MODES) });
 
 export const participantSchema = z.object({

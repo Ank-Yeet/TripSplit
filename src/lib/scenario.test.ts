@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { computeLedger, explainMember, validateExpense, inactiveParticipants, expensesDroppedByLeaving } from "./adapt";
+import { computeLedger, ledgerAtEndOfDay, explainMember, validateExpense, inactiveParticipants, expensesDroppedByLeaving } from "./adapt";
 import { settleGreedy } from "./ledger";
 import { DEMO_CORE_EXPENSES, DEMO_EXTRA_EXPENSES, demoTimeline, type DemoExpense } from "./demo-seed";
 import { tripSummary, upiLink, expensesCsv } from "./summary";
@@ -86,5 +86,25 @@ describe("UPI link", () => {
   it("formats the amount in rupees with two decimals", () => {
     expect(upiLink({ upi: "aman@okdemo", payeeName: "Aman", paise: 290000, tripName: "Rajasthan Trip" }))
       .toBe("upi://pay?pa=aman%40okdemo&pn=Aman&am=2900.00&cu=INR&tn=TripSplit%20Rajasthan%20Trip");
+  });
+});
+
+describe("Day replay (ledgerAtEndOfDay)", () => {
+  const all = rows([...DEMO_CORE_EXPENSES, ...DEMO_EXTRA_EXPENSES]);
+  const lastDay = Math.max(...[...DEMO_CORE_EXPENSES, ...DEMO_EXTRA_EXPENSES].map((e) => e.day));
+  it("before the trip nothing is owed; at the last day it equals the live ledger", () => {
+    const before = ledgerAtEndOfDay(members, all, 0, START, "Asia/Kolkata");
+    expect([...before.net.values()].every((v) => v === 0)).toBe(true);
+    const end = ledgerAtEndOfDay(members, all, lastDay, START, "Asia/Kolkata");
+    expect(Object.fromEntries(end.net)).toEqual(Object.fromEntries(computeLedger(members, all).net));
+  });
+  it("every intermediate day balances to zero and only counts expenses up to that day", () => {
+    for (let d = 1; d <= lastDay; d++) {
+      const L = ledgerAtEndOfDay(members, all, d, START, "Asia/Kolkata");
+      expect([...L.net.values()].reduce((a, b) => a + b, 0)).toBe(0);
+      const paid = [...L.paid.values()].reduce((a, b) => a + b, 0);
+      const expected = [...DEMO_CORE_EXPENSES, ...DEMO_EXTRA_EXPENSES].filter((e) => e.day <= d).reduce((a, e) => a + e.amount_paise, 0);
+      expect(paid).toBe(expected);
+    }
   });
 });

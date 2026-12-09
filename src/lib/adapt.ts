@@ -4,6 +4,7 @@ import {
   type Expense, type Member, type Split, type Transfer,
 } from "./ledger";
 import type { ExpenseRow, MemberRow, ParticipantRow, Scope, SplitType, Category } from "./types";
+import { tripDay } from "./dates";
 
 export function toLedgerMember(m: Pick<MemberRow, "id" | "display_name" | "joined_at" | "left_at">): Member {
   return { id: m.id, name: m.display_name, joinedAt: Date.parse(m.joined_at), leftAt: m.left_at ? Date.parse(m.left_at) : null };
@@ -41,9 +42,42 @@ export function computeLedger(memberRows: MemberRow[], expenseRows: ExpenseRow[]
   const members = memberRows.map(toLedgerMember);
   const expenses = liveExpenses(expenseRows).map((e) => toLedgerExpense(rowToInput(e)));
   const b = balances(expenses, members);
-  const optimal = settleOptimal(b.net);
+  const { transfers: optimal, exact, paired } = settleMinimum(b.net);
   const greedy = settleGreedy(b.net);
-  return { members, expenses, ...b, optimal, greedy, groups: zeroSumGroups(optimal) };
+  return { members, expenses, ...b, optimal, exact, paired, greedy, groups: zeroSumGroups(optimal) };
+}
+
+/** Ledger as it stood at the end of trip day `day` (trip time zone): only expenses dated on/before that day. */
+export function ledgerAtEndOfDay(memberRows: MemberRow[], expenseRows: ExpenseRow[], day: number, startDate: string, tz: string) {
+  return computeLedger(memberRows, expenseRows.filter((e) => tripDay(Date.parse(e.spent_at), startDate, tz) <= day));
+}
+
+/**
+ * Exact minimum settlement, extended past the DP's 20-person limit by a pre-pass that never loses optimality.
+ *
+ * Pre-pass: if one person is owed exactly x and another owes exactly x, pair them off (1 payment).
+ * Safe: take any optimal partition into zero-sum groups G1 ∋ +x and G2 ∋ −x. Replacing them with {+x, −x} and
+ * (G1 ∪ G2) − {+x, −x} (both sum to zero) never reduces the number of groups, so some optimum contains the pair.
+ *
+ * Not done: splitting people into clusters of who shared expenses and solving each cluster alone. That looks
+ * like a speed-up but can lose the minimum, e.g. clusters {+2, −1, −1} and {+1, +1, −2} need 4 payments
+ * separately but only 3 together (see ledger.test / scenario.test).
+ */
+export function settleMinimum(net: Map<string, number>, maxN = 20): { transfers: Transfer[]; exact: boolean; paired: number } {
+  const owed = new Map<number, string[]>(); // amount -> creditor ids (sorted, deterministic)
+  const nonzero = [...net].filter(([, v]) => v !== 0).sort((a, b) => a[0].localeCompare(b[0]));
+  for (const [id, v] of nonzero) if (v > 0) owed.set(v, [...(owed.get(v) ?? []), id]);
+  const transfers: Transfer[] = [];
+  const rest = new Map<string, number>();
+  const used = new Set<string>();
+  for (const [id, v] of nonzero) {
+    if (v >= 0) continue;
+    const match = owed.get(-v)?.shift();
+    if (match) { transfers.push({ from: id, to: match, amount: -v }); used.add(id).add(match); }
+  }
+  for (const [id, v] of nonzero) if (!used.has(id)) rest.set(id, v);
+  const exact = rest.size <= maxN;
+  return { transfers: [...transfers, ...settleOptimal(rest, maxN)], exact, paired: transfers.length };
 }
 
 /** Groups of people settled among themselves (connected components of the transfer plan). */

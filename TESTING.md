@@ -25,5 +25,7 @@ Use **Browser A** (normal window) and **Browser B** (incognito). Start in A with
 | 10 | Exact mismatch | Add ₹100, split Exact: 50 + 40 | Shows "₹10.00 remaining" and Save stays disabled. A crafted request is rejected by the server: "Exact amounts add up to 90.00, but the total is 100.00". |
 | 11 | Optimal vs greedy | Covered by unit test (+400,+500,+600,−600,−900 → 3 vs 4). In the app, Summary → "How we computed this" shows both counts. | |
 | PS | Sample scenario | Demo trip → Balances | Aman +₹4,900, Riya −₹1,700, Karan −₹2,900, Neha −₹300. Settle: Karan→Aman ₹2,900, Riya→Aman ₹1,700, Neha→Aman ₹300 · "3 transfers — proven minimum". |
+| R | Optimise route | Route → add stop "Agra" at the end → **Optimise route** → untick "Keep Agra as the final stop" | Suggests Delhi → Agra → Jaipur → Ajmer → Pushkar → Udaipur, about 1,115 km → 763 km. **Apply** reorders for everyone; the activity feed says "optimised the stop order (saves about 352 km)". With 5 demo stops it says the order is already the shortest. |
+| D | Day replay | Balances → drag **Replay balances** to Day 2 | Neha shows ₹0 (not joined yet), each person shows their change on Day 2, and Settle now shows a read-only plan. "Back to now" returns to live balances. |
 
 Also check: the realtime presence avatars show in both windows; the Activity feed updates live; close the trip (⋯ → Close trip) → everything is read-only except **Mark as paid**; the Summary shows charts and CSV download works; everything is usable at 375px width.

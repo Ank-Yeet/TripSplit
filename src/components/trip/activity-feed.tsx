@@ -26,6 +26,7 @@ function describe(a: ActivityRow, currency: string): string {
     case "stop.updated": return `edited stop ${p.name}`;
     case "stop.removed": return `removed stop ${p.name}`;
     case "stop.moved": return `moved ${p.name}${p.after ? ` after ${p.after}` : " to the start"}`;
+    case "route.optimised": return `optimised the stop order${p.saved_km ? ` (saves about ${p.saved_km} km)` : ""}`;
     case "leg.mode": return `set ${p.from} → ${p.to} to ${MODE_META[p.mode as TravelMode]?.label ?? p.mode}`;
     case "expense.created": return `added ${p.title}${money}${p.override ? " · admin override" : ""}`;
     case "expense.updated": return `edited ${p.title}${money}`;

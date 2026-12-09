@@ -17,6 +17,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { EmptyState, ListSkeleton, Section } from "@/components/common";
 import { report, useHelpers, useTrip } from "./context";
 import { ConfirmDialog } from "./confirm";
+import { OptimiseRouteButton } from "./optimise-route";
 import { tripKeys } from "@/hooks/use-trip";
 import { addStop, moveStop, removeStop, setLegMode, updateStop } from "@/server/route";
 import { MODE_META } from "@/lib/meta";
@@ -80,6 +81,7 @@ export function RouteTab() {
       }>
         {view === "map" ? <MapView /> : (
           <>
+            {editable && stops.length >= 3 && <div className="flex justify-end"><OptimiseRouteButton /></div>}
             {stops.length === 0 && (
               <EmptyState icon={MapPin} title="No stops yet" body="Add where you're starting from and where you're going." />
             )}

@@ -1,26 +1,44 @@
 "use client";
-import { useState } from "react";
-import { ArrowRight, HelpCircle, PartyPopper, Scale } from "lucide-react";
+import { useMemo, useState } from "react";
+import { ArrowRight, CalendarClock, HelpCircle, PartyPopper, Scale } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { EmptyState, ErrorState, Money, PersonAvatar, Section } from "@/components/common";
 import { useHelpers, useTrip } from "./context";
 import { SettlementList } from "./settlement";
-import { explainMember, type WhyReason } from "@/lib/adapt";
-import { formatDateTime } from "@/lib/dates";
+import { explainMember, ledgerAtEndOfDay, liveExpenses, type WhyReason } from "@/lib/adapt";
+import { addDays, formatDate, formatDateTime, tripDay } from "@/lib/dates";
 import type { MemberRow } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 export function BalancesTab({ compact }: { compact?: boolean }) {
   const t = useTrip();
   const [why, setWhy] = useState<MemberRow | null>(null);
+  const [asOf, setAsOf] = useState<number | null>(null); // null = now; else end of that trip day
+  const { start_date, timezone } = t.trip;
+  const lastDay = useMemo(() => Math.max(1, ...liveExpenses(t.expenses).map((e) => tripDay(Date.parse(e.spent_at), start_date, timezone))),
+    [t.expenses, start_date, timezone]);
+  const replay = useMemo(() => {
+    if (asOf === null) return null;
+    try {
+      return {
+        L: ledgerAtEndOfDay(t.members, t.expenses, asOf, start_date, timezone),
+        prev: ledgerAtEndOfDay(t.members, t.expenses, asOf - 1, start_date, timezone),
+      };
+    } catch { return null; }
+  }, [asOf, t.members, t.expenses, start_date, timezone]);
   if (!t.ledger) return <ErrorState message="We couldn't compute balances. One of the expenses may be invalid." onRetry={t.refetch} />;
-  const L = t.ledger;
+  const L = replay?.L ?? t.ledger;
   const anyMoney = [...L.paid.values()].some((v) => v > 0);
+  const showReplay = !compact && lastDay >= 2 && [...t.ledger.paid.values()].some((v) => v > 0);
 
   return (
     <div className="space-y-6">
+      {showReplay && (
+        <DayReplay lastDay={lastDay} asOf={asOf} onChange={setAsOf}
+          label={asOf === null ? "Now" : `End of Day ${asOf} · ${formatDate(`${addDays(start_date, asOf - 1)}T12:00:00Z`, "UTC")}`} />
+      )}
       <Section title="Balances">
         {!anyMoney ? (
           <EmptyState icon={Scale} title="Nothing to settle yet" body="Balances appear as soon as someone adds an expense." />
@@ -38,6 +56,9 @@ export function BalancesTab({ compact }: { compact?: boolean }) {
                       {!compact && (
                         <span className="block text-xs text-neutral-500">
                           paid <Money paise={L.paid.get(m.id) ?? 0} currency={t.trip.base_currency} /> · share <Money paise={L.consumed.get(m.id) ?? 0} currency={t.trip.base_currency} />
+                          {replay && net !== (replay.prev.net.get(m.id) ?? 0) && (
+                            <> · <Money paise={net - (replay.prev.net.get(m.id) ?? 0)} currency={t.trip.base_currency} signed /> on Day {asOf}</>
+                          )}
                         </span>
                       )}
                     </span>
@@ -59,17 +80,39 @@ export function BalancesTab({ compact }: { compact?: boolean }) {
       </Section>
 
       {anyMoney && (
-        <Section title="Settle now" action={L.optimal.length > 0 && <Badge variant="secondary">{L.optimal.length} transfer{L.optimal.length > 1 ? "s" : ""} — proven minimum</Badge>}>
+        <Section title="Settle now" action={L.optimal.length > 0 && <Badge variant="secondary">{L.optimal.length} transfer{L.optimal.length > 1 ? "s" : ""} — {L.exact ? "proven minimum" : "near-minimum"}</Badge>}>
           {L.optimal.length === 0 ? (
             <EmptyState icon={PartyPopper} title="All square" body="Nobody owes anybody anything." />
-          ) : compact ? (
+          ) : compact || replay ? (
+            <>
+            {replay && <p className="text-sm text-neutral-500">How everyone would have settled at the end of Day {asOf}. To pay, go back to <button className="font-medium text-primary underline" onClick={() => setAsOf(null)}>now</button>.</p>}
             <ul className="space-y-1 rounded-xl bg-white p-3 text-sm ring-1 ring-neutral-200">
               {L.optimal.map((x, i) => <TransferLine key={i} from={x.from} to={x.to} amount={x.amount} />)}
             </ul>
+            </>
           ) : <SettlementList />}
         </Section>
       )}
       {why && <WhySheet member={why} onClose={() => setWhy(null)} />}
+    </div>
+  );
+}
+
+function DayReplay({ lastDay, asOf, onChange, label }: {
+  lastDay: number; asOf: number | null; onChange: (d: number | null) => void; label: string;
+}) {
+  const now = lastDay + 1; // slider's last notch = live balances
+  const v = asOf ?? now;
+  return (
+    <div className="rounded-xl bg-white p-3 ring-1 ring-neutral-200">
+      <div className="flex items-center gap-2">
+        <CalendarClock className="size-4 text-primary" aria-hidden />
+        <label htmlFor="replay" className="flex-1 text-sm font-medium">Replay balances: <span className="text-primary">{label}</span></label>
+        {asOf !== null && <Button variant="ghost" size="sm" onClick={() => onChange(null)}>Back to now</Button>}
+      </div>
+      <input id="replay" type="range" min={1} max={now} step={1} value={v} className="mt-2 h-11 w-full accent-primary"
+        aria-valuetext={label} onChange={(e) => { const d = Number(e.target.value); onChange(d === now ? null : d); }} />
+      <div className="flex justify-between text-xs text-neutral-500"><span>Day 1</span><span>Now</span></div>
     </div>
   );
 }

@@ -1,8 +1,9 @@
 "use server";
 import { dbFail, fail, isFail, logActivity, ok, parse, tripCtx, type TripCtx } from "./context";
 import { conflict } from "./conflict";
-import { addStopSchema, legSchema, moveStopSchema, updateStopSchema } from "@/lib/validation";
+import { addStopSchema, legSchema, moveStopSchema, reorderStopsSchema, updateStopSchema } from "@/lib/validation";
 import { byPosition, indexAfter, planInsert } from "@/lib/positions";
+import { generateNKeysBetween } from "fractional-indexing";
 import { supabaseServer } from "@/lib/supabase/server";
 import type { ActionResult, LegRow, StopRow } from "@/lib/types";
 
@@ -96,6 +97,27 @@ export async function moveStop(input: unknown): Promise<ActionResult> {
   await applyRekeys(ctx, others, plan.updates);
   await inheritLegs(ctx, others[index - 1], p.data.stop_id, others[index]);
   await logActivity(ctx, "stop.moved", { id: p.data.stop_id, name: ctx.stop.name, after: others[index - 1]?.name ?? null });
+  return ok(null);
+}
+
+/** Apply a whole new stop order (from "Optimise route"). Rejected if the route changed since the client looked. */
+export async function reorderStops(input: unknown): Promise<ActionResult> {
+  const p = parse(reorderStopsSchema, input);
+  if ("error" in p) return p.error;
+  const ctx = await tripCtx(p.data.trip_id);
+  if (isFail(ctx)) return ctx;
+  const stops = await sortedStops(ctx);
+  const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
+  if (!same(stops.map((s) => s.id), p.data.from))
+    return fail("CONFLICT", "Someone changed the route while you were optimising. We reloaded it, so try again.");
+  if (!same([...p.data.order].sort(), [...p.data.from].sort())) return fail("INVALID", "The new order must contain every stop exactly once");
+  const keys = generateNKeysBetween(null, null, p.data.order.length);
+  for (const [i, id] of p.data.order.entries()) {
+    const s = stops.find((x) => x.id === id)!;
+    const { error } = await ctx.supabase.from("stops").update({ position: keys[i], version: s.version + 1 }).eq("id", id);
+    if (error) return dbFail(error);
+  }
+  await logActivity(ctx, "route.optimised", { saved_km: Math.round(p.data.saved_km) });
   return ok(null);
 }
 

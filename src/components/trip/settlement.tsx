@@ -109,7 +109,8 @@ export function SettlementList() {
               {L.greedy.length > L.optimal.length && " The exact method saves payments here."}
             </p>
             <p className="text-xs text-neutral-500">
-              Finding the minimum is NP-hard in general, so the exact search runs for up to 20 people with a balance; beyond that we fall back to the greedy method (at most n − 1 payments).
+              {L.paired > 0 && <>First, {L.paired} pair{L.paired > 1 ? "s" : ""} who owe and are owed exactly the same amount settle directly (this never costs an extra payment). </>}
+              Finding the minimum is NP-hard in general, so the exact search runs on up to 20 remaining people with a balance; beyond that we fall back to the greedy method (at most n − 1 payments){L.exact ? "" : ", which is what happened here"}.
             </p>
           </div>
         )}
